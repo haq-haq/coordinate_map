@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>案件数据地图</title>
+  <script src="./node_modules/echarts/dist/echarts.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      height: 100vh;
+    }
+
+    .sidebar {
+      background: #111827;
+      border-right: 1px solid #1f2937;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 20px;
+      border-bottom: 1px solid #1f2937;
+    }
+
+    .sidebar-header h1 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .sidebar-header p {
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.5;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 16px 20px;
+      border-bottom: 1px solid #1f2937;
+    }
+
+    .stat-card {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .stat-card .label {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+
+    .stat-card .value {
+      font-size: 22px;
+      font-weight: 700;
+      color: #38bdf8;
+    }
+
+    .search-box {
+      padding: 16px 20px 8px;
+    }
+
+    .search-box input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .search-box input:focus {
+      border-color: #38bdf8;
+    }
+
+    .case-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 12px 16px;
+    }
+
+    .case-item {
+      padding: 12px;
+      margin-bottom: 8px;
+      border-radius: 10px;
+      background: #1e293b;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.15s;
+      border: 1px solid transparent;
+    }
+
+    .case-item:hover,
+    .case-item.active {
+      background: #243447;
+      border-color: #38bdf8;
+    }
+
+    .case-item .company {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .case-item .meta {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.5;
+    }
+
+    .map-wrap {
+      position: relative;
+      background: #0b1220;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.85);
+      font-size: 15px;
+      color: #94a3b8;
+      z-index: 10;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+
+    .modal-backdrop.show { display: flex; }
+
+    .modal {
+      width: min(480px, 100%);
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid #1f2937;
+      background: #1e293b;
+    }
+
+    .modal-header h2 {
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .modal-close {
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 22px;
+      cursor: pointer;
+      line-height: 1;
+    }
+
+    .modal-close:hover { color: #e2e8f0; }
+
+    .modal-body {
+      padding: 20px;
+    }
+
+    .detail-row {
+      display: grid;
+      grid-template-columns: 90px 1fr;
+      gap: 8px;
+      padding: 10px 0;
+      border-bottom: 1px solid #1f2937;
+      font-size: 14px;
+    }
+
+    .detail-row:last-child { border-bottom: none; }
+
+    .detail-row .key {
+      color: #94a3b8;
+    }
+
+    .detail-row .val {
+      color: #f1f5f9;
+      word-break: break-all;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: 280px 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>案件数据地图</h1>
+        <p>点击地图标记，即可查看详细信息。</p>
+      </div>
+      <div class="stats">
+        <div class="stat-card">
+          <div class="label">案件总数</div>
+          <div class="value" id="totalCount">-</div>
+        </div>
+        <div class="stat-card">
+          <div class="label">涉及城市</div>
+          <div class="value" id="cityCount">-</div>
+        </div>
+      </div>
+      <div class="search-box">
+        <input id="searchInput" type="search" placeholder="搜索公司、法院或城市..." />
+      </div>
+      <div class="case-list" id="caseList"></div>
+    </aside>
+
+    <main class="map-wrap">
+      <div id="loading" class="loading">正在加载地图数据...</div>
+      <div id="map"></div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 id="modalTitle">案件详情</h2>
+        <button class="modal-close" id="modalClose" aria-label="关闭">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const CHINA_GEO_URL = "./data/china.json";
+    const FIELD_LABELS = {
+      "序号": "序号",
+      "涉及公司名称": "涉及公司",
+      "法院名称": "法院",
+      "所在城市": "所在城市",
+      "经度": "经度",
+      "纬度": "纬度"
+    };
+
+    let chart = null;
+    let allCases = [];
+    let filteredCases = [];
+    let activeIndex = null;
+
+    const mapEl = document.getElementById("map");
+    const loadingEl = document.getElementById("loading");
+    const caseListEl = document.getElementById("caseList");
+    const searchInput = document.getElementById("searchInput");
+    const modalBackdrop = document.getElementById("modalBackdrop");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalBody = document.getElementById("modalBody");
+    const modalClose = document.getElementById("modalClose");
+
+    function escapeHtml(text) {
+      return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function showModal(item) {
+      modalTitle.textContent = item["涉及公司名称"] || "案件详情";
+      modalBody.innerHTML = Object.entries(FIELD_LABELS)
+        .map(([key, label]) => {
+          const value = item[key];
+          if (value === undefined || value === null || value === "") return "";
+          return `
+            <div class="detail-row">
+              <div class="key">${escapeHtml(label)}</div>
+              <div class="val">${escapeHtml(value)}</div>
+            </div>`;
+        })
+        .join("");
+      modalBackdrop.classList.add("show");
+    }
+
+    function hideModal() {
+      modalBackdrop.classList.remove("show");
+    }
+
+    function renderCaseList() {
+      caseListEl.innerHTML = filteredCases.map((item, idx) => `
+        <div class="case-item${activeIndex === idx ? " active" : ""}" data-index="${idx}">
+          <div class="company">${escapeHtml(item["涉及公司名称"])}</div>
+          <div class="meta">
+            ${escapeHtml(item["法院名称"])} · ${escapeHtml(item["所在城市"])}
+          </div>
+        </div>
+      `).join("");
+
+      caseListEl.querySelectorAll(".case-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const idx = Number(el.dataset.index);
+          focusCase(idx, true);
+        });
+      });
+    }
+
+    function updateStats() {
+      document.getElementById("totalCount").textContent = filteredCases.length;
+      const cities = new Set(filteredCases.map((item) => item["所在城市"]).filter(Boolean));
+      document.getElementById("cityCount").textContent = cities.size;
+    }
+
+    function buildChartOption() {
+      const scatterData = filteredCases.map((item, idx) => ({
+        name: item["涉及公司名称"],
+        value: [Number(item["经度"]), Number(item["纬度"]), idx],
+        itemStyle: { color: "#38bdf8" }
+      }));
+
+      return {
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "item",
+          backgroundColor: "rgba(17, 24, 39, 0.95)",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0" },
+          formatter(params) {
+            const item = filteredCases[params.data.value[2]];
+            if (!item) return "";
+            return [
+              `<strong>${escapeHtml(item["涉及公司名称"])}</strong>`,
+              `法院：${escapeHtml(item["法院名称"])}`,
+              `城市：${escapeHtml(item["所在城市"])}`,
+              `坐标：${item["经度"]}, ${item["纬度"]}`
+            ].join("<br/>");
+          }
+        },
+        geo: {
+          map: "china",
+          roam: true,
+          zoom: 1.15,
+          center: [104.5, 36],
+          label: { show: false },
+          itemStyle: {
+            areaColor: "#1e293b",
+            borderColor: "#475569",
+            borderWidth: 0.8
+          },
+          emphasis: {
+            itemStyle: {
+              areaColor: "#334155"
+            }
+          }
+        },
+        series: [
+          {
+            name: "案件",
+            type: "scatter",
+            coordinateSystem: "geo",
+            symbolSize: 14,
+            data: scatterData,
+            emphasis: {
+              scale: 1.4,
+              itemStyle: {
+                color: "#fbbf24",
+                shadowBlur: 12,
+                shadowColor: "rgba(251, 191, 36, 0.6)"
+              }
+            }
+          }
+        ]
+      };
+    }
+
+    function focusCase(idx, openModal) {
+      activeIndex = idx;
+      renderCaseList();
+      const item = filteredCases[idx];
+      if (!item || !chart) return;
+
+      chart.dispatchAction({ type: "downplay", seriesIndex: 0 });
+      chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: idx });
+      chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: idx });
+
+      if (openModal) {
+        showModal(item);
+      }
+    }
+
+    function applyFilter(keyword) {
+      const q = keyword.trim().toLowerCase();
+      filteredCases = allCases.filter((item) => {
+        if (!q) return true;
+        const text = [
+          item["涉及公司名称"],
+          item["法院名称"],
+          item["所在城市"]
+        ].join(" ").toLowerCase();
+        return text.includes(q);
+      });
+      activeIndex = null;
+      updateStats();
+      renderCaseList();
+      chart.setOption(buildChartOption(), true);
+    }
+
+    async function init() {
+      try {
+        const [geoRes, dataRes] = await Promise.all([
+          fetch(CHINA_GEO_URL),
+          fetch("./data/cases.json")
+        ]);
+
+        if (!geoRes.ok) throw new Error("中国地图 GeoJSON 加载失败");
+        if (!dataRes.ok) throw new Error("案件数据加载失败，请使用本地服务器打开页面");
+
+        const chinaGeo = await geoRes.json();
+        const payload = await dataRes.json();
+        allCases = (payload.cases || []).filter((item) => {
+          const lng = Number(item["经度"]);
+          const lat = Number(item["纬度"]);
+          return Number.isFinite(lng) && Number.isFinite(lat);
+        });
+        filteredCases = [...allCases];
+
+        echarts.registerMap("china", chinaGeo);
+        chart = echarts.init(mapEl);
+        chart.setOption(buildChartOption());
+        updateStats();
+        renderCaseList();
+
+        chart.on("click", (params) => {
+          if (params.componentType === "series" && params.data) {
+            focusCase(params.data.value[2], true);
+          }
+        });
+
+        window.addEventListener("resize", () => chart.resize());
+        loadingEl.style.display = "none";
+      } catch (err) {
+        loadingEl.textContent = err.message;
+      }
+    }
+
+    searchInput.addEventListener("input", (e) => applyFilter(e.target.value));
+    modalClose.addEventListener("click", hideModal);
+    modalBackdrop.addEventListener("click", (e) => {
+      if (e.target === modalBackdrop) hideModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideModal();
+    });
+
+    init();
+  </script>
+</body>
+</html>
